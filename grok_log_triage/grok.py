@@ -25,6 +25,18 @@ class GrokError(RuntimeError):
     """Anything that stops us getting a usable answer out of the API."""
 
 
+def _normalise_base(url: str) -> str:
+    """Accept both `https://api.x.ai` and `https://relay.example/v1`.
+
+    Gateways disagree about whether the version segment belongs in the base URL,
+    so we strip it and rebuild `/v1/...` ourselves.
+    """
+    cleaned = url.strip().rstrip("/")
+    if cleaned.endswith("/v1"):
+        cleaned = cleaned[: -len("/v1")]
+    return cleaned
+
+
 @dataclass
 class Usage:
     prompt_tokens: int = 0
@@ -59,11 +71,30 @@ class GrokClient:
             )
         self._key = key
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _normalise_base(base_url)
         self.timeout = timeout
         self.retries = retries
 
     # ------------------------------------------------------------------ public
+    def list_models(self) -> list[str]:
+        """Probe `/v1/models`. Useful to check a relay endpoint before a real run."""
+        request = urllib.request.Request(
+            f"{self.base_url}/v1/models",
+            headers={"Authorization": f"Bearer {self._key}", "Accept": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                data = json.loads(response.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            raise GrokError(f"HTTP {exc.code} on /v1/models: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise GrokError(f"network error on /v1/models: {exc}") from exc
+        entries = data.get("data")
+        if not isinstance(entries, list):
+            raise GrokError(f"unexpected /v1/models payload: {str(data)[:200]}")
+        return [str(m["id"]) for m in entries if isinstance(m, dict) and m.get("id")]
+
     def complete(self, system: str, user: str, json_mode: bool = True) -> Completion:
         payload: dict = {
             "model": self.model,
@@ -98,6 +129,15 @@ class GrokClient:
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")[:400]
                 last = GrokError(f"HTTP {exc.code}: {detail}")
+                if json_mode and exc.code == 400 and "response_format" in detail.lower():
+                    # Some OpenAI-compatible gateways (relays, self-hosted proxies)
+                    # do not implement response_format. Drop it and rely on the
+                    # prompt instead -- parse_json_payload tolerates the noise.
+                    payload.pop("response_format", None)
+                    json_mode = False
+                    body = json.dumps(payload).encode("utf-8")
+                    if attempt < self.retries:
+                        continue
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == self.retries:
                     raise last from exc
                 time.sleep(2 ** attempt)

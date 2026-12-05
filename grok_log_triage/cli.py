@@ -76,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="grok-log-triage",
         description="Extract failures from a Unity/mod log and have Grok diagnose each one.",
     )
-    parser.add_argument("log", type=Path, help="path to Player.log (or any text log)")
+    parser.add_argument("log", type=Path, nargs="?", help="path to Player.log (or any text log)")
     parser.add_argument("-o", "--out", type=Path, help="write the markdown report here")
     parser.add_argument("--json", type=Path, help="also write the raw structure + diagnoses as JSON")
     parser.add_argument(
@@ -85,7 +85,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="project notes (e.g. DEV_NOTES.md) passed to the model as grounding",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"model id (default: {DEFAULT_MODEL})")
-    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--base-url",
+        default=DEFAULT_BASE_URL,
+        help="OpenAI-compatible endpoint (default: %(default)s); "
+        "a gateway URL ending in /v1 is accepted too",
+    )
+    parser.add_argument(
+        "--probe",
+        action="store_true",
+        help="list the models available at --base-url, then exit",
+    )
     parser.add_argument("--api-key", help="xAI API key (default: $XAI_API_KEY)")
     parser.add_argument("--max-incidents", type=int, default=8, help="cap model input (default: 8)")
     parser.add_argument(
@@ -100,6 +110,22 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.probe:
+        try:
+            client = GrokClient(
+                api_key=args.api_key, model=args.model, base_url=args.base_url
+            )
+            for model_id in client.list_models():
+                print(model_id)
+        except GrokError as exc:
+            print(f"probe failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.log is None:
+        print("error: a log path is required (or use --probe)", file=sys.stderr)
+        return 2
 
     if not args.log.exists():
         print(f"error: no such file: {args.log}", file=sys.stderr)

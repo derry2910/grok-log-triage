@@ -23,6 +23,7 @@ CANNED = {
 
 class _Handler(BaseHTTPRequestHandler):
     captured: dict = {}
+    reject_response_format: bool = False
 
     def do_POST(self) -> None:  # noqa: N802
         length = int(self.headers.get("Content-Length", 0))
@@ -33,7 +34,25 @@ class _Handler(BaseHTTPRequestHandler):
             "content_type": self.headers.get("Content-Type"),
             "body": json.loads(body),
         }
+        if _Handler.reject_response_format and "response_format" in _Handler.captured["body"]:
+            error = json.dumps(
+                {"error": {"message": "unknown field: response_format", "type": "invalid_request_error"}}
+            ).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(error)))
+            self.end_headers()
+            self.wfile.write(error)
+            return
         payload = json.dumps(CANNED).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self) -> None:  # noqa: N802
+        payload = json.dumps({"data": [{"id": "grok-4.7"}, {"id": "grok-4"}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -86,6 +105,24 @@ class ClientAgainstStub(unittest.TestCase):
     def test_missing_key_raises_early(self) -> None:
         with self.assertRaises(GrokError):
             GrokClient(api_key=None)
+
+    def test_base_url_with_v1_is_accepted(self) -> None:
+        client = GrokClient(api_key="k", base_url=f"http://127.0.0.1:{self.port}/v1")
+        self.assertEqual(client.base_url, f"http://127.0.0.1:{self.port}")
+
+    def test_lists_models(self) -> None:
+        client = GrokClient(api_key="k", base_url=f"http://127.0.0.1:{self.port}")
+        self.assertIn("grok-4.7", client.list_models())
+
+    def test_falls_back_when_gateway_rejects_response_format(self) -> None:
+        _Handler.reject_response_format = True
+        try:
+            client = GrokClient(api_key="k", base_url=f"http://127.0.0.1:{self.port}")
+            completion = client.complete("system", "user")
+        finally:
+            _Handler.reject_response_format = False
+        self.assertIn("diagnoses", completion.text)
+        self.assertNotIn("response_format", _Handler.captured["body"])
 
 
 class JsonExtraction(unittest.TestCase):

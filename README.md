@@ -50,6 +50,27 @@ python -m grok_log_triage examples/sample-player.log --offline -o report.md
 
 `examples/sample-report.md` is the committed output of exactly that command.
 
+## Pointing it at another endpoint
+
+The client only assumes "OpenAI-compatible chat completions", so it works against a
+gateway or a self-hosted proxy as well as `api.x.ai`:
+
+```bash
+export XAI_API_KEY=...
+python -m grok_log_triage --probe --base-url https://gateway.example/v1   # what models?
+python -m grok_log_triage Player.log --base-url https://gateway.example/v1 --model grok-4.7
+```
+
+Two things that differ between gateways, both handled:
+
+- **The `/v1` segment.** `https://gateway.example` and `https://gateway.example/v1`
+  are both accepted; the client normalises the base and appends `/v1/chat/completions`
+  itself.
+- **`response_format`.** Some gateways reject it with a 400. The client detects that,
+  drops the field, and asks for JSON in the prompt instead — `parse_json_payload`
+  already tolerates fences and chatter around the object.
+
+
 ## Options
 
 | Flag | Meaning |
@@ -58,6 +79,8 @@ python -m grok_log_triage examples/sample-player.log --offline -o report.md
 | `--json` | also dump the parsed structure + diagnoses as JSON |
 | `--context FILE` | project notes passed to the model as grounding (e.g. your `DEV_NOTES.md`) |
 | `--model` | model id, default `grok-4.7` |
+| `--base-url` | OpenAI-compatible endpoint, default `https://api.x.ai` |
+| `--probe` | list the models the endpoint exposes, then exit |
 | `--max-incidents N` | cap what goes into the prompt, default 8 |
 | `--offline` | never call the API |
 | `--api-key` | takes precedence over `XAI_API_KEY` |
@@ -95,7 +118,7 @@ diagnoses.
 python -m unittest discover -s tests -v
 ```
 
-17 tests, no network. The client is exercised against a local stub server that
+20 tests, no network. The client is exercised against a local stub server that
 asserts the request path, auth header, model, and `response_format`; the parser is
 exercised against `examples/sample-player.log`, which is synthetic.
 
@@ -132,6 +155,6 @@ python -m grok_log_triage examples/sample-player.log --offline   # 不需要 key
 ```
 
 纯标准库实现（`urllib` / `json` / `argparse`），Python 3.10+，不装任何依赖。
-17 个测试全部离线运行，客户端测到本地 stub server 的请求头与参数。
+20 个测试全部离线运行，客户端测到本地 stub server 的请求头与参数。
 
 注意：日志里可能含安装路径、玩家 ID 和存档数据，工具不做脱敏，贴出去之前自己看一眼。
