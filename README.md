@@ -54,6 +54,13 @@ python -m grok_log_triage examples/sample-player.log --offline -o report.md
 1,706 prompt + 2,109 completion tokens, 44.5 s, four incidents — each with a category,
 a root cause, a confidence, and the log lines that support it.
 
+`examples/grok-report-with-context.md` is the same run with the mod's own
+`DEV_NOTES.md` handed over via `--context`. It costs more (4,211 + 6,424 tokens,
+113 s) and it is visibly more specific. The interesting part is `i4`: without the
+notes the model reports high confidence and asserts the service instance is null;
+with the notes it drops to `low` and says outright that the frames do not contain
+the null. Grounding made it *less* sure, which is the behaviour the prompt asks for.
+
 ## Pointing it at another endpoint
 
 The client only assumes "an HTTP endpoint that speaks OpenAI-style chat completions",
