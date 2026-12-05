@@ -71,6 +71,16 @@ def _build_user_prompt(incidents: list[Incident], context_text: str | None) -> s
     return "\n\n".join(parts)
 
 
+def _parse_headers(pairs: list[str] | None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for raw in pairs or []:
+        if ":" not in raw:
+            raise SystemExit(f"bad --header (want 'Name: Value'): {raw}")
+        name, value = raw.split(":", 1)
+        headers[name.strip()] = value.strip()
+    return headers
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="grok-log-triage",
@@ -96,6 +106,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="list the models available at --base-url, then exit",
     )
+    parser.add_argument(
+        "--header",
+        action="append",
+        metavar="NAME:VALUE",
+        help="extra request header, repeatable (e.g. 'x-api-key: sk-...')",
+    )
     parser.add_argument("--api-key", help="xAI API key (default: $XAI_API_KEY)")
     parser.add_argument("--max-incidents", type=int, default=8, help="cap model input (default: 8)")
     parser.add_argument(
@@ -114,7 +130,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.probe:
         try:
             client = GrokClient(
-                api_key=args.api_key, model=args.model, base_url=args.base_url
+                api_key=args.api_key,
+                model=args.model,
+                base_url=args.base_url,
+                headers=_parse_headers(args.header),
             )
             for model_id in client.list_models():
                 print(model_id)
@@ -159,7 +178,10 @@ def main(argv: list[str] | None = None) -> int:
         context_text = _read_text(args.context) if args.context else None
         try:
             client = GrokClient(
-                api_key=args.api_key, model=args.model, base_url=args.base_url
+                api_key=args.api_key,
+                model=args.model,
+                base_url=args.base_url,
+                headers=_parse_headers(args.header),
             )
             if not args.quiet:
                 print(

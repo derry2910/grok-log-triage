@@ -52,23 +52,52 @@ python -m grok_log_triage examples/sample-player.log --offline -o report.md
 
 ## Pointing it at another endpoint
 
-The client only assumes "OpenAI-compatible chat completions", so it works against a
-gateway or a self-hosted proxy as well as `api.x.ai`:
+The client only assumes "an HTTP endpoint that speaks OpenAI-style chat completions",
+so it works against a gateway, a self-hosted proxy, or anything else that vendors
+the same shape. `--base-url` accepts three forms:
+
+| You give | It calls |
+|---|---|
+| `https://api.x.ai` | `https://api.x.ai/v1/chat/completions` |
+| `https://gateway.example/v1` | `https://gateway.example/v1/chat/completions` |
+| `https://gateway.example/api/chat/completions` | exactly that |
+
+Start with a probe, which costs no tokens and tells you the model ids:
 
 ```bash
 export XAI_API_KEY=...
-python -m grok_log_triage --probe --base-url https://gateway.example/v1   # what models?
-python -m grok_log_triage Player.log --base-url https://gateway.example/v1 --model grok-4.7
+python -m grok_log_triage --probe --base-url https://gateway.example/v1
 ```
 
-Two things that differ between gateways, both handled:
+Then run against whichever id came back:
 
-- **The `/v1` segment.** `https://gateway.example` and `https://gateway.example/v1`
-  are both accepted; the client normalises the base and appends `/v1/chat/completions`
-  itself.
-- **`response_format`.** Some gateways reject it with a 400. The client detects that,
-  drops the field, and asks for JSON in the prompt instead — `parse_json_payload`
-  already tolerates fences and chatter around the object.
+```bash
+python -m grok_log_triage Player.log \
+  --base-url https://gateway.example/v1 --model grok-4.7 \
+  -o report.md
+```
+
+Three things differ between gateways, all handled:
+
+- **The `/v1` segment.** Both `https://gateway.example` and
+  `https://gateway.example/v1` work; a URL that already ends in `/chat/completions`
+  is used verbatim, for gateways with a path the client cannot guess.
+- **`response_format`.** Some gateways reject it with a 400. The client detects
+  that, drops the field, and asks for JSON in the prompt instead —
+  `parse_json_payload` already tolerates fences and chatter around the object.
+- **Auth headers.** Anything that is not `Authorization: Bearer` goes through
+  `--header`, repeatable, and it overrides the default when the names collide:
+
+```bash
+python -m grok_log_triage Player.log \
+  --base-url https://gateway.example/v1 \
+  --header "x-api-key: sk-live-..." \
+  --header "X-Channel: 7"
+```
+
+Note that a third-party gateway sees every prompt you send it. The bundled sample
+log is synthetic on purpose — do not point this at a real `Player.log` on an
+endpoint you do not trust.
 
 
 ## Options
@@ -80,6 +109,7 @@ Two things that differ between gateways, both handled:
 | `--context FILE` | project notes passed to the model as grounding (e.g. your `DEV_NOTES.md`) |
 | `--model` | model id, default `grok-4.7` |
 | `--base-url` | OpenAI-compatible endpoint, default `https://api.x.ai` |
+| `--header NAME:VALUE` | extra request header, repeatable |
 | `--probe` | list the models the endpoint exposes, then exit |
 | `--max-incidents N` | cap what goes into the prompt, default 8 |
 | `--offline` | never call the API |
@@ -118,7 +148,7 @@ diagnoses.
 python -m unittest discover -s tests -v
 ```
 
-20 tests, no network. The client is exercised against a local stub server that
+22 tests, no network. The client is exercised against a local stub server that
 asserts the request path, auth header, model, and `response_format`; the parser is
 exercised against `examples/sample-player.log`, which is synthetic.
 
@@ -155,6 +185,6 @@ python -m grok_log_triage examples/sample-player.log --offline   # 不需要 key
 ```
 
 纯标准库实现（`urllib` / `json` / `argparse`），Python 3.10+，不装任何依赖。
-20 个测试全部离线运行，客户端测到本地 stub server 的请求头与参数。
+22 个测试全部离线运行，客户端测到本地 stub server 的请求头与参数。
 
 注意：日志里可能含安装路径、玩家 ID 和存档数据，工具不做脱敏，贴出去之前自己看一眼。

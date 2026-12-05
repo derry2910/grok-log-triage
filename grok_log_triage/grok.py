@@ -63,6 +63,7 @@ class GrokClient:
         base_url: str = DEFAULT_BASE_URL,
         timeout: int = DEFAULT_TIMEOUT,
         retries: int = 2,
+        headers: dict[str, str] | None = None,
     ) -> None:
         key = api_key or os.environ.get("XAI_API_KEY", "").strip()
         if not key:
@@ -74,14 +75,32 @@ class GrokClient:
         self.base_url = _normalise_base(base_url)
         self.timeout = timeout
         self.retries = retries
+        # Extra or replacement headers, for gateways that want `x-api-key`,
+        # a channel id, or anything else that is not `Authorization: Bearer`.
+        self._extra_headers = dict(headers or {})
 
     # ------------------------------------------------------------------ public
+    def _chat_url(self) -> str:
+        # A full endpoint was supplied: use it verbatim.
+        if self.base_url.endswith("/chat/completions"):
+            return self.base_url
+        return f"{self.base_url}/v1/chat/completions"
+
+    def _models_url(self) -> str:
+        if self.base_url.endswith("/chat/completions"):
+            return self.base_url[: -len("/chat/completions")] + "/models"
+        return f"{self.base_url}/v1/models"
+
+    def _headers(self, with_body: bool) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self._key}", "Accept": "application/json"}
+        if with_body:
+            headers["Content-Type"] = "application/json"
+        headers.update(self._extra_headers)
+        return headers
+
     def list_models(self) -> list[str]:
         """Probe `/v1/models`. Useful to check a relay endpoint before a real run."""
-        request = urllib.request.Request(
-            f"{self.base_url}/v1/models",
-            headers={"Authorization": f"Bearer {self._key}", "Accept": "application/json"},
-        )
+        request = urllib.request.Request(self._models_url(), headers=self._headers(False))
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.loads(response.read().decode("utf-8", "replace"))
@@ -113,13 +132,9 @@ class GrokClient:
 
         for attempt in range(self.retries + 1):
             request = urllib.request.Request(
-                f"{self.base_url}/v1/chat/completions",
+                self._chat_url(),
                 data=body,
-                headers={
-                    "Authorization": f"Bearer {self._key}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
+                headers=self._headers(True),
                 method="POST",
             )
             try:

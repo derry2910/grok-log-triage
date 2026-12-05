@@ -31,6 +31,7 @@ class _Handler(BaseHTTPRequestHandler):
         _Handler.captured = {
             "path": self.path,
             "auth": self.headers.get("Authorization"),
+            "x_api_key": self.headers.get("x-api-key"),
             "content_type": self.headers.get("Content-Type"),
             "body": json.loads(body),
         }
@@ -123,6 +124,23 @@ class ClientAgainstStub(unittest.TestCase):
             _Handler.reject_response_format = False
         self.assertIn("diagnoses", completion.text)
         self.assertNotIn("response_format", _Handler.captured["body"])
+
+    def test_full_endpoint_url_is_used_verbatim(self) -> None:
+        client = GrokClient(
+            api_key="k", base_url=f"http://127.0.0.1:{self.port}/api/chat/completions"
+        )
+        client.complete("system", "user")
+        self.assertEqual(_Handler.captured["path"], "/api/chat/completions")
+
+    def test_extra_headers_are_merged_and_can_override_auth(self) -> None:
+        client = GrokClient(
+            api_key="k",
+            base_url=f"http://127.0.0.1:{self.port}",
+            headers={"x-api-key": "abc123", "Authorization": "Token custom"},
+        )
+        client.complete("system", "user")
+        self.assertEqual(_Handler.captured["x_api_key"], "abc123")
+        self.assertEqual(_Handler.captured["auth"], "Token custom")
 
 
 class JsonExtraction(unittest.TestCase):
