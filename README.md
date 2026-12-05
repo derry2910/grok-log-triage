@@ -9,6 +9,9 @@ engine noise. Reading that by hand is slow and error-prone, and it is exactly th
 kind of bounded task a model is good at — *if* you hand it the right 40 lines
 instead of the whole file.
 
+That mod is **[probably-hired](https://github.com/derry2910/probably-hired)** — a
+labour-dispatch framework for the Unity game 《深空当铺 / Probably Stolen》.
+
 ```
 $ grok-log-triage Player.log --context DEV_NOTES.md -o report.md
 4 incident(s) parsed; asking grok-4.7...
