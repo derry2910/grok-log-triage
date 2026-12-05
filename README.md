@@ -50,6 +50,10 @@ python -m grok_log_triage examples/sample-player.log --offline -o report.md
 
 `examples/sample-report.md` is the committed output of exactly that command.
 
+`examples/grok-report.md` is the same log diagnosed for real: one call to `grok-4.7`,
+1,706 prompt + 2,109 completion tokens, 44.5 s, four incidents — each with a category,
+a root cause, a confidence, and the log lines that support it.
+
 ## Pointing it at another endpoint
 
 The client only assumes "an HTTP endpoint that speaks OpenAI-style chat completions",
